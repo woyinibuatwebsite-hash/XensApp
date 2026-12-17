@@ -5,7 +5,7 @@ document.addEventListener("DOMContentLoaded",function(){
  const modal=document.getElementById("authModal");
  const profile=document.getElementById("profile");
  const plus=document.getElementById("newChat");
- function openLogin(){if(modal){modal.classList.remove("hidden");const e=document.getElementById("authError");if(e)e.textContent="";}}
+ function openLogin(){if(!window.XensAppReady&&modal){modal.classList.remove("hidden");const e=document.getElementById("authError");if(e)e.textContent="";}}
  if(profile)profile.addEventListener("click",openLogin);
  if(plus)plus.addEventListener("click",openLogin);
 });
