@@ -52,7 +52,7 @@ async function syncSession(){
   const identityChanged=previousId!==nextId;user=nextUser;$("#profile").textContent=user?"Keluar":"Masuk";
   if(!authInitialized){authInitialized=true;authReadyResolve?.()}if(!identityChanged)return;
   active=null;$("#conversation").classList.add("hidden");$("#messages").innerHTML="";
-  if(channel){const oldChannel=channel;channel=null;channelUserId=null;await supabase.removeChannel(oldChannel)}if(version!==sessionVersion)return;
+  if(channel){const oldChannel=channel;channel=null;channelUserId=null;try{await supabase.removeChannel(oldChannel)}catch(removeError){console.warn("Realtime channel cleanup failed:",removeError)}}if(version!==sessionVersion)return;
   if(user){await loadChats();if(version!==sessionVersion||user?.id!==nextId)return;await loadStatuses()}else{chats=[];renderChats();$("#newChatModal").classList.add("hidden")}
  }catch(error){if(version===sessionVersion){notice("Gagal memulihkan sesi: "+(error?.message||"Periksa koneksi."));if(!authInitialized){authInitialized=true;authReadyResolve?.()}}}
 }
@@ -108,7 +108,7 @@ async function loadMessages(){
  catch(error){if(user?.id===uid&&active===conversationId)notice("Gagal memuat pesan: "+(error?.message||"Periksa koneksi."))}
 }
 $("#authForm").addEventListener("submit",handleAuth);window.XensAuthReady=true;window.XensShowAuth=showAuth;window.XensCloseAuth=closeAuth;window.XensToggleAuth=()=>showAuth(authMode==="login"?"register":"login");$("#authModal").addEventListener("click",e=>{if(e.target.id==="authModal")closeAuth()});
-function closeNewChat(){contactSearchVersion++;$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
+function closeNewChat(){contactSearchVersion++;clearTimeout(contactSearchTimer);contactSearchTimer=null;$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
 async function openNewChat(){
  try{
   if(!supabase){notice("Layanan login belum termuat. Muat ulang halaman.");showAuth("login");return}
