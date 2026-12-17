@@ -134,8 +134,10 @@ async function loadMessages(){
  $("#messages").scrollTop=$("#messages").scrollHeight;
 }
 $("#authForm").addEventListener("submit",handleAuth);window.XensShowAuth=showAuth;window.XensCloseAuth=closeAuth;window.XensToggleAuth=()=>showAuth(authMode==="login"?"register":"login");$("#authModal").addEventListener("click",e=>{if(e.target.id==="authModal")closeAuth()});
-function closeNewChat(){$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
+function closeNewChat(){contactSearchVersion++;$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
 async function openNewChat(){
+ if(!supabase){notice("Layanan login belum termuat. Muat ulang halaman.");showAuth("login");return}
+ if(!authInitialized)await authReady;
  if(!user){
   const {data,error}=await supabase.auth.getSession();
   if(error){notice("Gagal memeriksa sesi: "+error.message);showAuth("login");return}
@@ -159,17 +161,19 @@ async function searchContacts(query){
  box.querySelectorAll(".contact-result").forEach(button=>button.addEventListener("click",()=>startDirectChat(data.find(p=>p.id===button.dataset.userId))));
 }
 async function startDirectChat(found){
- if(!found||!user)return;
+ if(!found||!user||directChatBusy)return;
+ directChatBusy=true;
  $("#contactResults").innerHTML='<div class="contact-hint">Membuka percakapan...</div>';
- const existing=chats.find(c=>c.kind==="direct"&&c.otherUserId===found.id);
- if(existing){closeNewChat();await openChat(existing.id);return}
- const {data:conv,error}=await supabase.from("conversations").insert({kind:"direct",created_by:user.id}).select("id").single();
- if(error||!conv){notice(error?.message||"Gagal membuat percakapan.");$("#contactResults").innerHTML='<div class="contact-hint">Gagal membuat percakapan. Coba lagi.</div>';return}
- const own=await supabase.from("conversation_members").insert({conversation_id:conv.id,user_id:user.id,role:"admin"});
- if(own.error){notice("Gagal membuat percakapan: "+own.error.message);return}
- const other=await supabase.from("conversation_members").insert({conversation_id:conv.id,user_id:found.id,role:"member"});
- if(other.error){notice("Gagal menambahkan kontak: "+other.error.message);return}
- closeNewChat();await loadChats();await openChat(conv.id);
+ try{
+  const {data:conversationId,error}=await supabase.rpc("get_or_create_direct_conversation",{other_user_id:found.id});
+  if(error||!conversationId)throw error||new Error("ID percakapan tidak diterima.");
+  closeNewChat();
+  await loadChats();
+  if(user)await openChat(conversationId);
+ }catch(error){
+  notice("Gagal membuka chat: "+(error?.message||"Coba lagi."));
+  $("#contactResults").innerHTML='<div class="contact-hint">Gagal membuat percakapan. Coba lagi.</div>';
+ }finally{directChatBusy=false}
 }
 $("#newChatModal").addEventListener("click",e=>{if(e.target.id==="newChatModal")closeNewChat()});
 $("#closeNewChat").addEventListener("click",closeNewChat);
@@ -184,7 +188,19 @@ $("#back").onclick=()=>{$("#conversation").classList.add("hidden");$("#chats").c
 $("#search").oninput=renderChats;document.querySelectorAll(".filters button").forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll(".filters button").forEach(x=>x.classList.toggle("active",x===b));renderChats()});
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{if(!$("#conversation").classList.contains("hidden"))$("#conversation").classList.add("hidden");active=null;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===b.dataset.page));if(b.dataset.page==="status"&&user)loadStatuses()});
 $("#addStatus").onclick=async()=>{if(!user){showAuth();return}const text=prompt("Tulis status kamu:");if(!text?.trim())return;const {error}=await supabase.from("statuses").insert({user_id:user.id,text_content:text.trim(),media_type:"text"});if(error)notice(error.message);else{notice("Status berhasil dibagikan.");await loadStatuses()}};
-async function loadStatuses(){if(!user)return;const {data,error}=await supabase.from("statuses").select("id,user_id,text_content,created_at").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false});if(error){notice("Gagal memuat status: "+error.message);return}const ids=[...new Set((data||[]).map(s=>s.user_id))];const {data:profiles, error:pe}=ids.length?await supabase.from("profiles").select("id,display_name").in("id",ids):{data:[],error:null};if(pe){notice("Gagal memuat nama status: "+pe.message);return}const map=new Map((profiles||[]).map(p=>[p.id,p]));$("#statusList").innerHTML=(data||[]).map(s=>{const name=map.get(s.user_id)?.display_name||"Pengguna";return '<div class="status"><i>'+esc(name[0]||"X")+'</i><span><b>'+esc(name)+'</b><small>'+esc(s.text_content||"Pembaruan status")+'</small></span></div>'}).join("")||'<small>Belum ada status terbaru.</small>'}
+async function loadStatuses(){
+ if(!user||!supabase)return;
+ const uid=user.id;
+ const {data,error}=await supabase.from("statuses").select("id,user_id,text_content,created_at").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(100);
+ if(user?.id!==uid)return;
+ if(error){notice("Gagal memuat status: "+error.message);return}
+ const ids=[...new Set((data||[]).map(s=>s.user_id))];
+ const {data:profiles,error:pe}=ids.length?await supabase.from("profiles").select("id,display_name").in("id",ids):{data:[],error:null};
+ if(user?.id!==uid)return;
+ if(pe){notice("Gagal memuat nama status: "+pe.message);return}
+ const map=new Map((profiles||[]).map(p=>[p.id,p]));
+ $("#statusList").innerHTML=(data||[]).map(s=>{const name=map.get(s.user_id)?.display_name||"Pengguna";return '<div class="status"><i>'+esc(name[0]||"X")+'</i><span><b>'+esc(name)+'</b><small>'+esc(s.text_content||"Pembaruan status")+'</small></span></div>'}).join("")||'<small>Belum ada status terbaru.</small>';
+}
 if(supabase){
  supabase.auth.onAuthStateChange((event,session)=>{
   if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="TOKEN_REFRESHED"){
