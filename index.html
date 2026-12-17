@@ -29,7 +29,7 @@ document.addEventListener("DOMContentLoaded",function(){
   if(!window.supabase?.createClient){errorBox.textContent="Layanan login belum termuat. Muat ulang halaman.";return;}
   submit.disabled=true;submit.textContent="Memproses...";
   try{
-   const client=window.supabase.createClient("https://qaesksvhbqtaqqttwixl.supabase.co","sb_publishable_p6vqacd3GV4PO80VNd8pDg_ym7L7NE_w");
+   const client=window.supabase.createClient("https://qaesksvhbqtaqqttwixl.supabase.co","sb_publishable_p6vqacd3GV4PO80VNd8pDg_ym7LNE_w");
    const email=document.getElementById("authEmail").value.trim(),password=document.getElementById("authPassword").value;
    const result=fallbackAuthMode==="login"
     ?await client.auth.signInWithPassword({email,password})
