@@ -1,6 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const SUPABASE_URL="https://qaesksvhbqtaqqttwixl.supabase.co";
-const SUPABASE_KEY="sb_publishable_p6vqacd3GV4PO80VNd8pDg_ym7LNE_w";
+const SUPABASE_KEY="sb_publishable_p6vqacd3GV4PO80VNd8pDg_ym7L7NE_w";
 const supabase=createClient(SUPABASE_URL,SUPABASE_KEY);
 const $=s=>document.querySelector(s);
 let user=null,active=null,channel=null,filter="all",chats=[],authMode="login",authBusy=false;
@@ -8,7 +8,39 @@ function notice(t){const e=$("#toast");e.textContent=t;e.style.display="block";c
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function showAuth(mode="login") {authMode=mode;$("#authModal").classList.remove("hidden");$("#authTitle").textContent=mode==="login"?"Selamat datang":"Buat akun XensApp";$("#authSubtitle").textContent=mode==="login"?"Masuk untuk melanjutkan percakapan.":"Daftar untuk mulai terhubung.";$("#nameField").classList.toggle("hidden",mode==="login");$("#authName").required=mode==="register";$("#authPassword").autocomplete=mode==="login"?"current-password":"new-password";$("#authSubmit").textContent=mode==="login"?"Masuk":"Buat akun";$("#authSwitch").textContent=mode==="login"?"Belum punya akun? Daftar":"Sudah punya akun? Masuk";$("#authError").textContent=""}
 function closeAuth(){$("#authModal").classList.add("hidden")}
-async function handleAuth(e){e.preventDefault();if(authBusy)return;authBusy=true;const button=$("#authSubmit");button.disabled=true;button.textContent="Memproses...";$("#authError").textContent="";const email=$("#authEmail").value.trim(),password=$("#authPassword").value;let result;if(authMode==="login"){result=await supabase.auth.signInWithPassword({email,password})}else{const display_name=$("#authName").value.trim();result=await supabase.auth.signUp({email,password,options:{data:{display_name}}})}authBusy=false;button.disabled=false;button.textContent=authMode==="login"?"Masuk":"Buat akun";if(result.error){$("#authError").textContent=result.error.message;return}if(authMode==="register"&&!result.data.session){$("#authError").textContent="Pendaftaran berhasil. Cek email untuk verifikasi, lalu masuk.";return}closeAuth();await syncSession();notice(authMode==="login"?"Berhasil masuk.":"Akun berhasil dibuat.")}
+async function handleAuth(e){
+ e.preventDefault();
+ if(authBusy)return;
+ authBusy=true;
+ const button=$("#authSubmit"), mode=authMode;
+ button.disabled=true;
+ button.textContent="Memproses...";
+ $("#authError").textContent="";
+ const email=$("#authEmail").value.trim(),password=$("#authPassword").value;
+ try{
+  let result;
+  if(mode==="login"){
+   result=await supabase.auth.signInWithPassword({email,password});
+  }else{
+   const display_name=$("#authName").value.trim();
+   result=await supabase.auth.signUp({email,password,options:{data:{display_name}}});
+  }
+  if(result.error)throw result.error;
+  if(mode==="register"&&!result.data.session){
+   $("#authError").textContent="Pendaftaran berhasil. Cek email untuk verifikasi, lalu masuk.";
+   return;
+  }
+  closeAuth();
+  await syncSession();
+  notice(mode==="login"?"Berhasil masuk.":"Akun berhasil dibuat.");
+ }catch(err){
+  $("#authError").textContent=err?.message||"Gagal menghubungi server. Coba lagi.";
+ }finally{
+  authBusy=false;
+  button.disabled=false;
+  button.textContent=authMode==="login"?"Masuk":"Buat akun";
+ }
+}
 async function syncSession(){const {data,error}=await supabase.auth.getSession();if(error){notice(error.message);return}user=data.session?.user||null;$("#profile").textContent=user?"Keluar":"Masuk";if(user){await loadChats();await loadStatuses()}else{chats=[];renderChats();if(channel){await supabase.removeChannel(channel);channel=null}if(active){active=null;$("#conversation").classList.add("hidden")}}}
 async function loadChats(){if(!user)return;const {data,error}=await supabase.from("conversation_members").select("conversation_id,conversations(id,kind,title,updated_at,conversation_members(user_id,profiles(id,display_name,avatar_url)))").eq("user_id",user.id);if(error){notice("Gagal memuat chat: "+error.message);return}chats=(data||[]).filter(row=>row.conversations).map(row=>{const c=row.conversations;const other=(c.conversation_members||[]).find(m=>m.user_id!==user.id)?.profiles;return {...c,name:c.kind==="group"?(c.title||"Grup"):(other?.display_name||"Chat")}});renderChats();subscribe()}
 function renderChats(){const q=$("#search").value.toLowerCase();$("#chatList").innerHTML=chats.filter(c=>(filter==="all"||(filter==="groups"&&c.kind==="group"))&&c.name.toLowerCase().includes(q)).map(c=>'<button class="chat" data-id="'+c.id+'"><i>'+esc(c.name[0]||"X")+'</i><span><b>'+esc(c.name)+'</b><small>Percakapan XensApp</small></span><time>›</time></button>').join("")||'<div class="empty">Belum ada chat.<small>Tekan + untuk mulai percakapan.</small></div>';document.querySelectorAll(".chat").forEach(b=>b.onclick=()=>openChat(b.dataset.id))}
