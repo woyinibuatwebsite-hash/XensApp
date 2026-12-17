@@ -2,7 +2,8 @@ const SUPABASE_URL="https://qaesksvhbqtaqqttwixl.supabase.co";
 const SUPABASE_KEY="sb_publishable_p6vqacd3GV4PO80VNd8pDg_ym7LNE_w";
 const supabase=window.supabase?.createClient ? window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY) : null;
 const $=s=>document.querySelector(s);
-let user=null,active=null,channel=null,filter="all",chats=[],authMode="login",authBusy=false,sessionVersion=0;
+let user=null,active=null,channel=null,channelUserId=null,filter="all",chats=[],authMode="login",authBusy=false,authInitialized=false,activeAccessToken=null,authReadyResolve=null,directChatBusy=false,messageSending=false;
+const authReady=new Promise(resolve=>{authReadyResolve=resolve});
 function notice(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(notice.timer);notice.timer=setTimeout(()=>e.style.display="none",2800)}
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function showAuth(mode="login") {authMode=mode;$("#authModal").classList.remove("hidden");$("#authTitle").textContent=mode==="login"?"Selamat datang":"Buat akun XensApp";$("#authSubtitle").textContent=mode==="login"?"Masuk untuk melanjutkan percakapan.":"Daftar untuk mulai terhubung.";$("#nameField").classList.toggle("hidden",mode==="login");$("#authName").required=mode==="register";$("#authPassword").autocomplete=mode==="login"?"current-password":"new-password";$("#authSubmit").textContent=mode==="login"?"Masuk":"Buat akun";$("#authSwitch").textContent=mode==="login"?"Belum punya akun? Daftar":"Sudah punya akun? Masuk";$("#authError").textContent=""}
@@ -41,7 +42,31 @@ async function handleAuth(e){
   button.textContent=authMode==="login"?"Masuk":"Buat akun";
  }
 }
-async function syncSession(session,supplied=false){if(!supabase){$("#profile").textContent="Masuk";return}const version=++sessionVersion;let current=session;if(!supplied){const {data,error}=await supabase.auth.getSession();if(error){notice(error.message);return}current=data.session}if(version!==sessionVersion)return;user=current?.user||null;$("#profile").textContent=user?"Keluar":"Masuk";if(user){await loadChats();if(version!==sessionVersion)return;await loadStatuses()}else{chats=[];renderChats();if(channel){await supabase.removeChannel(channel);channel=null}if(active){active=null;$("#conversation").classList.add("hidden")}}}
+async function syncSession(session,supplied=false){
+ if(!supabase){user=null;$("#profile").textContent="Masuk";authInitialized=true;authReadyResolve?.();return}
+ let current=session;
+ if(!supplied){
+  const {data,error}=await supabase.auth.getSession();
+  if(error){notice("Gagal memulihkan sesi: "+error.message);authInitialized=true;authReadyResolve?.();return}
+  current=data.session;
+ }
+ const nextUser=current?.user||null;
+ const previousId=user?.id||null;
+ const nextId=nextUser?.id||null;
+ const identityChanged=previousId!==nextId;
+ const token=current?.access_token||null;
+ const tokenChanged=activeAccessToken!==token;
+ if(!identityChanged&&!tokenChanged){if(!authInitialized){authInitialized=true;authReadyResolve?.()}return}
+ activeAccessToken=token;user=nextUser;$("#profile").textContent=user?"Keluar":"Masuk";
+ if(!authInitialized){authInitialized=true;authReadyResolve?.()}
+ if(!identityChanged)return;
+ if(user){await loadChats();if(user?.id!==nextId)return;await loadStatuses()}
+ else{
+  chats=[];renderChats();
+  if(channel){const oldChannel=channel;channel=null;channelUserId=null;await supabase.removeChannel(oldChannel)}
+  active=null;$("#conversation").classList.add("hidden");$("#newChatModal").classList.add("hidden");
+ }
+}
 async function loadChats(){
  if(!user)return;
  const {data:mine,error}=await supabase.from("conversation_members").select("conversation_id,last_read_at").eq("user_id",user.id);
@@ -126,5 +151,15 @@ $("#search").oninput=renderChats;document.querySelectorAll(".filters button").fo
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{if(!$("#conversation").classList.contains("hidden"))$("#conversation").classList.add("hidden");active=null;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===b.dataset.page));if(b.dataset.page==="status"&&user)loadStatuses()});
 $("#addStatus").onclick=async()=>{if(!user){showAuth();return}const text=prompt("Tulis status kamu:");if(!text?.trim())return;const {error}=await supabase.from("statuses").insert({user_id:user.id,text_content:text.trim(),media_type:"text"});if(error)notice(error.message);else{notice("Status berhasil dibagikan.");await loadStatuses()}};
 async function loadStatuses(){if(!user)return;const {data,error}=await supabase.from("statuses").select("id,user_id,text_content,created_at").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false});if(error){notice("Gagal memuat status: "+error.message);return}const ids=[...new Set((data||[]).map(s=>s.user_id))];const {data:profiles, error:pe}=ids.length?await supabase.from("profiles").select("id,display_name").in("id",ids):{data:[],error:null};if(pe){notice("Gagal memuat nama status: "+pe.message);return}const map=new Map((profiles||[]).map(p=>[p.id,p]));$("#statusList").innerHTML=(data||[]).map(s=>{const name=map.get(s.user_id)?.display_name||"Pengguna";return '<div class="status"><i>'+esc(name[0]||"X")+'</i><span><b>'+esc(name)+'</b><small>'+esc(s.text_content||"Pembaruan status")+'</small></span></div>'}).join("")||'<small>Belum ada status terbaru.</small>'}
-window.XensAppReady=true;
-if(supabase){supabase.auth.onAuthStateChange((event)=>{if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="TOKEN_REFRESHED")syncSession()});syncSession();}else{console.error("Supabase client gagal dimuat.");}
+if(supabase){
+ supabase.auth.onAuthStateChange((event,session)=>{
+  if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="TOKEN_REFRESHED"){
+   setTimeout(()=>{void syncSession(session,true)},0);
+  }
+ });
+ window.XensAppReady=true;
+}else{
+ window.XensAppReady=false;authInitialized=true;authReadyResolve?.();
+ console.error("Supabase client gagal dimuat.");
+ notice("Layanan login gagal dimuat. Periksa koneksi lalu muat ulang.");
+}
