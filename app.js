@@ -2,7 +2,7 @@ const SUPABASE_URL="https://qaesksvhbqtaqqttwixl.supabase.co";
 const SUPABASE_KEY="sb_publishable_p6vqacd3GV4PO80VNd8pDg_ym7LNE_w";
 const supabase=window.supabase?.createClient ? window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY) : null;
 const $=s=>document.querySelector(s);
-let user=null,active=null,channel=null,channelUserId=null,filter="all",chats=[],authMode="login",authBusy=false,authInitialized=false,activeAccessToken=null,authReadyResolve=null,directChatBusy=false,messageSending=false,sessionVersion=0;
+let user=null,active=null,channel=null,channelUserId=null,filter="all",chats=[],authMode="login",authBusy=false,authInitialized=false,authReadyResolve=null,directChatBusy=false,messageSending=false,sessionVersion=0;
 const authReady=new Promise(resolve=>{authReadyResolve=resolve});
 function notice(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(notice.timer);notice.timer=setTimeout(()=>e.style.display="none",2800)}
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
@@ -48,7 +48,7 @@ async function syncSession(){
  try{
   const {data,error}=await supabase.auth.getSession();if(version!==sessionVersion)return;if(error)throw error;
   const current=data?.session||null,nextUser=current?.user||null,nextId=nextUser?.id||null,previousId=user?.id||null;
-  const identityChanged=previousId!==nextId;activeAccessToken=current?.access_token||null;user=nextUser;$("#profile").textContent=user?"Keluar":"Masuk";
+  const identityChanged=previousId!==nextId;user=nextUser;$("#profile").textContent=user?"Keluar":"Masuk";
   if(!authInitialized){authInitialized=true;authReadyResolve?.()}if(!identityChanged)return;
   active=null;$("#conversation").classList.add("hidden");$("#messages").innerHTML="";
   if(channel){const oldChannel=channel;channel=null;channelUserId=null;await supabase.removeChannel(oldChannel)}if(version!==sessionVersion)return;
