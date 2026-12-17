@@ -130,10 +130,12 @@ $("#contactSearch").addEventListener("input",e=>{contactSearchVersion++;clearTim
 window.XensHeaderAction=async function(action){
  if(action==="profile"){
   if(!user){showAuth("login");return}
-  const {error}=await supabase.auth.signOut();
-  if(error){notice("Gagal keluar: "+error.message);return}
-  await syncSession();
-  notice("Kamu sudah keluar.");
+  try{
+   const {error}=await supabase.auth.signOut();
+   if(error)throw error;
+   await syncSession();
+   notice("Kamu sudah keluar.");
+  }catch(error){notice("Gagal keluar: "+(error?.message||"Periksa koneksi."))}
   return;
  }
  if(action==="newChat"){await openNewChat();return}
@@ -156,7 +158,22 @@ $("#composer").onsubmit=async e=>{
 $("#back").onclick=()=>{$("#conversation").classList.add("hidden");$("#chats").classList.add("active");document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.page==="chats"));active=null};
 $("#search").oninput=renderChats;document.querySelectorAll(".filters button").forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll(".filters button").forEach(x=>x.classList.toggle("active",x===b));renderChats()});
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{if(!$("#conversation").classList.contains("hidden"))$("#conversation").classList.add("hidden");active=null;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===b.dataset.page));if(b.dataset.page==="status"&&user)loadStatuses()});
-$("#addStatus").onclick=async()=>{if(!user){showAuth();return}const text=prompt("Tulis status kamu:");if(!text?.trim())return;const {error}=await supabase.from("statuses").insert({user_id:user.id,text_content:text.trim(),media_type:"text"});if(error)notice(error.message);else{notice("Status berhasil dibagikan.");await loadStatuses()}};
+$("#addStatus").onclick=async()=>{
+ if(!user){showAuth("login");return}
+ const text=prompt("Tulis status kamu:");
+ if(text===null)return;
+ const content=text.trim();
+ if(!content){notice("Status tidak boleh kosong.");return}
+ if(content.length>700){notice("Status maksimal 700 karakter.");return}
+ const uid=user.id;
+ try{
+  const {error}=await supabase.from("statuses").insert({user_id:uid,text_content:content,media_type:"text"});
+  if(error)throw error;
+  if(user?.id!==uid)return;
+  notice("Status berhasil dibagikan.");
+  await loadStatuses();
+ }catch(error){notice("Status gagal dibagikan: "+(error?.message||"Periksa koneksi."))}
+};
 async function loadStatuses(){
  if(!user||!supabase)return;const uid=user.id;
  try{const {data,error}=await supabase.from("statuses").select("id,user_id,text_content,created_at").gt("expires_at",new Date().toISOString()).order("created_at",{ascending:false}).limit(100);if(user?.id!==uid)return;if(error)throw error;
