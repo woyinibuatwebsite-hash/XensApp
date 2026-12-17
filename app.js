@@ -183,5 +183,6 @@ async function loadStatuses(){
 }
 if(supabase){
  supabase.auth.onAuthStateChange(event=>{if(["INITIAL_SESSION","SIGNED_IN","SIGNED_OUT","TOKEN_REFRESHED","USER_UPDATED"].includes(event))setTimeout(()=>{void syncSession()},0)});
+ void syncSession();
  window.XensAppReady=true;
 }else{window.XensAppReady=false;authInitialized=true;authReadyResolve?.();console.error("Supabase client gagal dimuat.");notice("Layanan login gagal dimuat. Periksa koneksi lalu muat ulang.")}
