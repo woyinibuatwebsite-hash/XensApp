@@ -68,37 +68,71 @@ async function syncSession(session,supplied=false){
  }
 }
 async function loadChats(){
- if(!user)return;
- const {data:mine,error}=await supabase.from("conversation_members").select("conversation_id,last_read_at").eq("user_id",user.id);
+ if(!user||!supabase)return;
+ const uid=user.id;
+ const {data:mine,error}=await supabase.from("conversation_members").select("conversation_id,last_read_at").eq("user_id",uid);
+ if(user?.id!==uid)return;
  if(error){notice("Gagal memuat chat: "+error.message);return}
  const ids=(mine||[]).map(x=>x.conversation_id);
- if(!ids.length){chats=[];renderChats();return}
+ if(!ids.length){chats=[];renderChats();await subscribe();return}
  const [{data:convs,error:ce},{data:members,error:me}]=await Promise.all([
-  supabase.from("conversations").select("id,kind,title,updated_at").in("id",ids),
+  supabase.from("conversations").select("id,kind,title,updated_at").in("id",ids).order("updated_at",{ascending:false}),
   supabase.from("conversation_members").select("conversation_id,user_id,last_read_at").in("conversation_id",ids)
  ]);
- if(ce||me){notice("Gagal memuat daftar percakapan.");return}
+ if(user?.id!==uid)return;
+ if(ce||me){notice("Gagal memuat daftar percakapan: "+(ce?.message||me?.message||"unknown error"));return}
  const userIds=[...new Set((members||[]).map(m=>m.user_id))];
  const {data:profiles,error:pe}=await supabase.from("profiles").select("id,display_name,avatar_url").in("id",userIds);
+ if(user?.id!==uid)return;
  if(pe){notice("Gagal memuat profil kontak: "+pe.message);return}
- const profileMap=new Map((profiles||[]).map(p=>[p.id,p]));
- const {data:latest,error:le}=await supabase.from("messages").select("conversation_id,created_at,sender_id").in("conversation_id",ids).order("created_at",{ascending:false});
+ const {data:latest,error:le}=await supabase.rpc("get_latest_conversation_messages");
+ if(user?.id!==uid)return;
  if(le){notice("Gagal memuat ringkasan pesan: "+le.message);return}
- const latestMap=new Map();for(const m of latest||[])if(!latestMap.has(m.conversation_id))latestMap.set(m.conversation_id,m);
+ const profileMap=new Map((profiles||[]).map(p=>[p.id,p]));
+ const latestMap=new Map((latest||[]).map(m=>[m.conversation_id,m]));
  chats=(convs||[]).map(c=>{
   const cm=(members||[]).filter(m=>m.conversation_id===c.id);
-  const own=cm.find(m=>m.user_id===user.id);
-  const other=cm.find(m=>m.user_id!==user.id);
+  const own=cm.find(m=>m.user_id===uid);
+  const other=cm.find(m=>m.user_id!==uid);
   const p=other?profileMap.get(other.user_id):null;
   const last=latestMap.get(c.id);
-  return {...c,members:cm,otherUserId:other?.user_id||null,name:c.kind==="group"?(c.title||"Grup"):(p?.display_name||"Chat"),unread:!!(last&&last.sender_id!==user.id&&(!own?.last_read_at||new Date(last.created_at)>new Date(own.last_read_at))),lastMessage:last||null};
+  return {...c,members:cm,otherUserId:other?.user_id||null,name:c.kind==="group"?(c.title||"Grup"):(p?.display_name||"Chat"),unread:!!(last&&last.sender_id!==uid&&(!own?.last_read_at||new Date(last.created_at)>new Date(own.last_read_at))),lastMessage:last||null};
  });
- renderChats();subscribe()
+ renderChats();
+ await subscribe();
 }
 function renderChats(){const q=$("#search").value.toLowerCase();$("#chatList").innerHTML=chats.filter(c=>(filter==="all"||(filter==="groups"&&c.kind==="group")||(filter==="unread"&&c.unread))&&c.name.toLowerCase().includes(q)).map(c=>'<button class="chat" data-id="'+c.id+'"><i>'+esc(c.name[0]||"X")+'</i><span><b>'+esc(c.name)+'</b><small>Percakapan XensApp</small></span><time>›</time></button>').join("")||'<div class="empty">Belum ada chat.<small>Tekan + untuk mulai percakapan.</small></div>';document.querySelectorAll(".chat").forEach(b=>b.onclick=()=>openChat(b.dataset.id))}
-async function subscribe(){if(channel)await supabase.removeChannel(channel);channel=supabase.channel("xensapp-live-"+user.id).on("postgres_changes",{event:"INSERT",schema:"public",table:"messages"},async p=>{if(active===p.new.conversation_id)await loadMessages();if(chats.some(c=>c.id===p.new.conversation_id))await loadChats()}).subscribe()}
+async function subscribe(){
+ if(!user||!supabase)return;
+ const uid=user.id;
+ if(channel&&channelUserId===uid)return;
+ if(channel){const oldChannel=channel;channel=null;channelUserId=null;await supabase.removeChannel(oldChannel)}
+ channelUserId=uid;
+ channel=supabase.channel("xensapp-live-"+uid)
+  .on("postgres_changes",{event:"*",schema:"public",table:"messages"},async payload=>{
+   if(user?.id!==uid)return;
+   const conversationId=payload.new?.conversation_id||payload.old?.conversation_id;
+   if(active===conversationId)await loadMessages();
+   if(chats.some(c=>c.id===conversationId))await loadChats();
+  })
+  .on("postgres_changes",{event:"*",schema:"public",table:"statuses"},async()=>{
+   if(user?.id===uid)await loadStatuses();
+  })
+  .subscribe(status=>{
+   if(status==="CHANNEL_ERROR"||status==="TIMED_OUT")notice("Koneksi realtime terputus. Coba muat ulang.");
+  });
+}
 async function openChat(id){if(!user){showAuth();return}active=id;const c=chats.find(x=>x.id===id);$("#contactName").textContent=c?.name||"Chat";$("#contactAvatar").textContent=(c?.name||"X")[0];document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));$("#conversation").classList.remove("hidden");await supabase.from("conversation_members").update({last_read_at:new Date().toISOString()}).eq("conversation_id",id).eq("user_id",user.id);await loadMessages();await loadChats()}
-async function loadMessages(){if(!active)return;const {data,error}=await supabase.from("messages").select("id,body,sender_id,created_at,deleted_at").eq("conversation_id",active).order("created_at");if(error){notice("Gagal memuat pesan: "+error.message);return}$("#messages").innerHTML=(data||[]).map(m=>'<div class="bubble '+(m.sender_id===user.id?"mine":"")+'">'+esc(m.deleted_at?"Pesan dihapus":m.body)+'</div>').join("");$("#messages").scrollTop=$("#messages").scrollHeight}
+async function loadMessages(){
+ const conversationId=active,uid=user?.id;
+ if(!conversationId||!uid||!supabase)return;
+ const {data,error}=await supabase.from("messages").select("id,body,sender_id,created_at,deleted_at").eq("conversation_id",conversationId).order("created_at",{ascending:false}).limit(500);
+ if(user?.id!==uid||active!==conversationId)return;
+ if(error){notice("Gagal memuat pesan: "+error.message);return}
+ const rows=(data||[]).reverse();
+ $("#messages").innerHTML=rows.map(m=>'<div class="bubble '+(m.sender_id===uid?"mine":"")+'">'+esc(m.deleted_at?"Pesan dihapus":m.body||"")+'</div>').join("");
+ $("#messages").scrollTop=$("#messages").scrollHeight;
+}
 $("#authForm").addEventListener("submit",handleAuth);window.XensShowAuth=showAuth;window.XensCloseAuth=closeAuth;window.XensToggleAuth=()=>showAuth(authMode==="login"?"register":"login");$("#authModal").addEventListener("click",e=>{if(e.target.id==="authModal")closeAuth()});
 function closeNewChat(){$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
 async function openNewChat(){
