@@ -8,5 +8,33 @@ document.addEventListener("DOMContentLoaded",function(){
  function openLogin(){if(!window.XensAppReady&&modal){modal.classList.remove("hidden");const e=document.getElementById("authError");if(e)e.textContent="";}}
  if(profile)profile.addEventListener("click",openLogin);
  if(plus)plus.addEventListener("click",openLogin);
+ // Emergency UI fallback: keep navigation and visible controls usable if app.js
+ // or the Supabase CDN fails before the main app finishes initializing.
+ document.addEventListener("click",function(event){
+  if(window.XensAppReady)return;
+  const nav=event.target.closest("nav button[data-page]");
+  if(nav){
+   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b===nav));
+   document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===nav.dataset.page));
+   const conversation=document.getElementById("conversation");
+   if(conversation)conversation.classList.add("hidden");
+   return;
+  }
+  const filter=event.target.closest(".filters button[data-filter]");
+  if(filter){
+   document.querySelectorAll(".filters button").forEach(b=>b.classList.toggle("active",b===filter));
+   return;
+  }
+  if(event.target.closest("#back")){
+   const conversation=document.getElementById("conversation");
+   if(conversation)conversation.classList.add("hidden");
+   document.getElementById("chats")?.classList.add("active");
+   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.page==="chats"));
+   return;
+  }
+  if(event.target.closest("#addStatus")||event.target.closest("#profile")||event.target.closest("#newChat")){
+   openLogin();
+  }
+ });
 });
 </script></body></html>
