@@ -52,7 +52,7 @@ async function syncSession(){
   const identityChanged=previousId!==nextId;user=nextUser;$("#profile").textContent=user?"Keluar":"Masuk";
   if(!authInitialized){authInitialized=true;authReadyResolve?.()}if(!identityChanged)return;
   active=null;$("#conversation").classList.add("hidden");$("#messages").innerHTML="";
-  if(channel){const oldChannel=channel;channel=null;channelUserId=null;try{await supabase.removeChannel(oldChannel)}catch(removeError){console.warn("Realtime channel cleanup failed:",removeError)}}if(version!==sessionVersion)return;
+  if(channel){const oldChannel=channel;channel=null;channelUserId=null;try{await supabase.removeChannel(oldChannel)}catch{}}if(version!==sessionVersion)return;
   if(user){await loadChats();if(version!==sessionVersion||user?.id!==nextId)return;await loadStatuses()}else{chats=[];renderChats();$("#newChatModal").classList.add("hidden")}
  }catch(error){if(version===sessionVersion){notice("Gagal memulihkan sesi: "+(error?.message||"Periksa koneksi."));if(!authInitialized){authInitialized=true;authReadyResolve?.()}}}
 }
