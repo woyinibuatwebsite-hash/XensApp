@@ -106,7 +106,7 @@ async function loadMessages(){
  try{const {data,error}=await supabase.from("messages").select("id,body,sender_id,created_at,deleted_at").eq("conversation_id",conversationId).order("created_at",{ascending:false}).limit(500);if(user?.id!==uid||active!==conversationId)return;if(error)throw error;const rows=(data||[]).reverse();$("#messages").innerHTML=rows.map(message=>'<div class="bubble '+(message.sender_id===uid?"mine":"")+'">'+esc(message.deleted_at?"Pesan dihapus":message.body||"")+'</div>').join("");$("#messages").scrollTop=$("#messages").scrollHeight}
  catch(error){if(user?.id===uid&&active===conversationId)notice("Gagal memuat pesan: "+(error?.message||"Periksa koneksi."))}
 }
-$("#authForm").addEventListener("submit",handleAuth);window.XensShowAuth=showAuth;window.XensCloseAuth=closeAuth;window.XensToggleAuth=()=>showAuth(authMode==="login"?"register":"login");$("#authModal").addEventListener("click",e=>{if(e.target.id==="authModal")closeAuth()});
+$("#authForm").addEventListener("submit",handleAuth);window.XensAuthReady=true;window.XensShowAuth=showAuth;window.XensCloseAuth=closeAuth;window.XensToggleAuth=()=>showAuth(authMode==="login"?"register":"login");$("#authModal").addEventListener("click",e=>{if(e.target.id==="authModal")closeAuth()});
 function closeNewChat(){contactSearchVersion++;$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
 async function openNewChat(){
  if(!supabase){notice("Layanan login belum termuat. Muat ulang halaman.");showAuth("login");return}
