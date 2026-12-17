@@ -75,23 +75,40 @@ async function subscribe(){if(channel)await supabase.removeChannel(channel);chan
 async function openChat(id){if(!user){showAuth();return}active=id;const c=chats.find(x=>x.id===id);$("#contactName").textContent=c?.name||"Chat";$("#contactAvatar").textContent=(c?.name||"X")[0];document.querySelectorAll(".page").forEach(p=>p.classList.remove("active"));$("#conversation").classList.remove("hidden");await supabase.from("conversation_members").update({last_read_at:new Date().toISOString()}).eq("conversation_id",id).eq("user_id",user.id);await loadMessages();await loadChats()}
 async function loadMessages(){if(!active)return;const {data,error}=await supabase.from("messages").select("id,body,sender_id,created_at,deleted_at").eq("conversation_id",active).order("created_at");if(error){notice("Gagal memuat pesan: "+error.message);return}$("#messages").innerHTML=(data||[]).map(m=>'<div class="bubble '+(m.sender_id===user.id?"mine":"")+'">'+esc(m.deleted_at?"Pesan dihapus":m.body)+'</div>').join("");$("#messages").scrollTop=$("#messages").scrollHeight}
 $("#authForm").addEventListener("submit",handleAuth);window.XensShowAuth=showAuth;window.XensCloseAuth=closeAuth;window.XensToggleAuth=()=>showAuth(authMode==="login"?"register":"login");$("#authModal").addEventListener("click",e=>{if(e.target.id==="authModal")closeAuth()});
-window.XensHeaderAction=async function(action){
- if(!user){showAuth("login");return}
- if(action==="profile"){await supabase.auth.signOut();await syncSession();notice("Kamu sudah keluar.");return}
- const email=prompt("Masukkan email akun XensApp yang ingin diajak chat:");
- if(!email?.trim())return;
- const {data:users,error}=await supabase.rpc("find_user_by_email",{email_query:email.trim()});
- const found=users?.[0];
- if(error||!found){notice(error?.message||"Akun tidak ditemukan.");return}
+function closeNewChat(){$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
+function openNewChat(){if(!user){showAuth("login");return}$("#newChatModal").classList.remove("hidden");$("#contactSearch").focus()}
+let contactSearchTimer=null,contactSearchVersion=0;
+async function searchContacts(query){
+ const version=++contactSearchVersion,box=$("#contactResults");
+ if(query.length<2){box.innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>';return}
+ box.innerHTML='<div class="contact-hint">Mencari kontak...</div>';
+ const {data,error}=await supabase.rpc("search_xensapp_users",{search_query:query});
+ if(version!==contactSearchVersion)return;
+ if(error){box.innerHTML='<div class="contact-hint">Pencarian gagal: '+esc(error.message)+'</div>';return}
+ if(!data?.length){box.innerHTML='<div class="contact-hint">Orang tidak ditemukan.</div>';return}
+ box.innerHTML=data.map(p=>'<button class="contact-result" type="button" data-user-id="'+esc(p.id)+'"><i>'+esc((p.display_name||p.username||"X").charAt(0).toUpperCase())+'</i><span><b>'+esc(p.display_name||"Pengguna XensApp")+'</b><small>'+esc(p.username?"@"+p.username:"Pengguna XensApp")+'</small></span><strong>Chat</strong></button>').join("");
+ box.querySelectorAll(".contact-result").forEach(button=>button.addEventListener("click",()=>startDirectChat(data.find(p=>p.id===button.dataset.userId))));
+}
+async function startDirectChat(found){
+ if(!found||!user)return;
+ $("#contactResults").innerHTML='<div class="contact-hint">Membuka percakapan...</div>';
  const existing=chats.find(c=>c.kind==="direct"&&c.otherUserId===found.id);
- if(existing){await openChat(existing.id);return}
- const {data:conv,error:e}=await supabase.from("conversations").insert({kind:"direct",created_by:user.id}).select("id").single();
- if(e||!conv){notice(e?.message||"Gagal membuat percakapan.");return}
- const ownMember=await supabase.from("conversation_members").insert({conversation_id:conv.id,user_id:user.id,role:"admin"});
- if(ownMember.error){notice("Gagal membuat percakapan: "+ownMember.error.message);return}
- const otherMember=await supabase.from("conversation_members").insert({conversation_id:conv.id,user_id:found.id,role:"member"});
- if(otherMember.error){notice("Gagal menambahkan kontak: "+otherMember.error.message);return}
- await loadChats();await openChat(conv.id);
+ if(existing){closeNewChat();await openChat(existing.id);return}
+ const {data:conv,error}=await supabase.from("conversations").insert({kind:"direct",created_by:user.id}).select("id").single();
+ if(error||!conv){notice(error?.message||"Gagal membuat percakapan.");$("#contactResults").innerHTML='<div class="contact-hint">Gagal membuat percakapan. Coba lagi.</div>';return}
+ const own=await supabase.from("conversation_members").insert({conversation_id:conv.id,user_id:user.id,role:"admin"});
+ if(own.error){notice("Gagal membuat percakapan: "+own.error.message);return}
+ const other=await supabase.from("conversation_members").insert({conversation_id:conv.id,user_id:found.id,role:"member"});
+ if(other.error){notice("Gagal menambahkan kontak: "+other.error.message);return}
+ closeNewChat();await loadChats();await openChat(conv.id);
+}
+$("#newChatModal").addEventListener("click",e=>{if(e.target.id==="newChatModal")closeNewChat()});
+$("#closeNewChat").addEventListener("click",closeNewChat);
+$("#contactSearch").addEventListener("input",e=>{clearTimeout(contactSearchTimer);const value=e.target.value.trim();contactSearchTimer=setTimeout(()=>searchContacts(value),300)});
+window.XensHeaderAction=async function(action){
+ if(action==="profile"){if(!user){showAuth("login");return}await supabase.auth.signOut();await syncSession();notice("Kamu sudah keluar.");return}
+ if(action==="newChat"){openNewChat();return}
+ if(!user)showAuth("login");
 };
 $("#composer").onsubmit=async e=>{e.preventDefault();const body=$("#message").value.trim();if(!body||!user||!active)return;const {error}=await supabase.from("messages").insert({conversation_id:active,sender_id:user.id,body});if(error)notice(error.message);else{$("#message").value="";await loadMessages()}};
 $("#back").onclick=()=>{$("#conversation").classList.add("hidden");$("#chats").classList.add("active");document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.page==="chats"));active=null};
