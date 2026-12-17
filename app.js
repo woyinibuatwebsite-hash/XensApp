@@ -7,7 +7,7 @@ const authReady=new Promise(resolve=>{authReadyResolve=resolve});
 function notice(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(notice.timer);notice.timer=setTimeout(()=>e.style.display="none",2800)}
 function esc(s){return String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
 function showAuth(mode="login") {authMode=mode;$("#authModal").classList.remove("hidden");$("#authTitle").textContent=mode==="login"?"Selamat datang":"Buat akun XensApp";$("#authSubtitle").textContent=mode==="login"?"Masuk untuk melanjutkan percakapan.":"Daftar untuk mulai terhubung.";$("#nameField").classList.toggle("hidden",mode==="login");$("#authName").required=mode==="register";$("#authPassword").autocomplete=mode==="login"?"current-password":"new-password";$("#authSubmit").textContent=mode==="login"?"Masuk":"Buat akun";$("#authSwitch").textContent=mode==="login"?"Belum punya akun? Daftar":"Sudah punya akun? Masuk";$("#authError").textContent=""}
-function closeAuth(){$("#authModal").classList.add("hidden")}
+function closeAuth(){$("#authModal").classList.add("hidden");$("#authPassword").value=""}
 async function handleAuth(e){
  e.preventDefault();
  if(!supabase){$("#authError").textContent="Layanan login belum termuat. Muat ulang halaman dan coba lagi.";return;}
@@ -31,8 +31,9 @@ async function handleAuth(e){
    $("#authError").textContent="Pendaftaran berhasil. Cek email untuk verifikasi, lalu masuk.";
    return;
   }
-  closeAuth();
   await syncSession();
+  if(result.data?.user?.id&&user?.id!==result.data.user.id)throw new Error("Login berhasil, tetapi sesi belum terbaca. Coba lagi.");
+  closeAuth();
   notice(mode==="login"?"Berhasil masuk.":"Akun berhasil dibuat.");
  }catch(err){
   $("#authError").textContent=err?.message||"Gagal menghubungi server. Coba lagi.";
@@ -103,23 +104,23 @@ async function openChat(id){
 }
 async function loadMessages(){
  const conversationId=active,uid=user?.id;if(!conversationId||!uid||!supabase)return;
- try{const {data,error}=await supabase.from("messages").select("id,body,sender_id,created_at,deleted_at").eq("conversation_id",conversationId).order("created_at",{ascending:false}).limit(500);if(user?.id!==uid||active!==conversationId)return;if(error)throw error;const rows=(data||[]).reverse();$("#messages").innerHTML=rows.map(message=>'<div class="bubble '+(message.sender_id===uid?"mine":"")+'">'+esc(message.deleted_at?"Pesan dihapus":message.body||"")+'</div>').join("");$("#messages").scrollTop=$("#messages").scrollHeight}
+ try{const {data,error}=await supabase.from("messages").select("id,body,sender_id,created_at,deleted_at").eq("conversation_id",conversationId).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(500);if(user?.id!==uid||active!==conversationId)return;if(error)throw error;const rows=(data||[]).reverse();$("#messages").innerHTML=rows.map(message=>'<div class="bubble '+(message.sender_id===uid?"mine":"")+'">'+esc(message.deleted_at?"Pesan dihapus":message.body||"")+'</div>').join("");$("#messages").scrollTop=$("#messages").scrollHeight}
  catch(error){if(user?.id===uid&&active===conversationId)notice("Gagal memuat pesan: "+(error?.message||"Periksa koneksi."))}
 }
 $("#authForm").addEventListener("submit",handleAuth);window.XensAuthReady=true;window.XensShowAuth=showAuth;window.XensCloseAuth=closeAuth;window.XensToggleAuth=()=>showAuth(authMode==="login"?"register":"login");$("#authModal").addEventListener("click",e=>{if(e.target.id==="authModal")closeAuth()});
 function closeNewChat(){contactSearchVersion++;$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
 async function openNewChat(){
- if(!supabase){notice("Layanan login belum termuat. Muat ulang halaman.");showAuth("login");return}
- if(!authInitialized)await authReady;
- if(!user){
-  const {data,error}=await supabase.auth.getSession();
-  if(error){notice("Gagal memeriksa sesi: "+error.message);showAuth("login");return}
-  if(data.session)await syncSession();
- }
- if(!user){showAuth("login");return}
- $("#authModal").classList.add("hidden");
- $("#newChatModal").classList.remove("hidden");
- $("#contactSearch").focus();
+ try{
+  if(!supabase){notice("Layanan login belum termuat. Muat ulang halaman.");showAuth("login");return}
+  if(!authInitialized)await authReady;
+  if(!user){
+   const {data,error}=await supabase.auth.getSession();
+   if(error)throw error;
+   if(data.session)await syncSession();
+  }
+  if(!user){showAuth("login");return}
+  $("#authModal").classList.add("hidden");$("#newChatModal").classList.remove("hidden");$("#contactSearch").focus();
+ }catch(error){notice("Gagal membuka pencarian kontak: "+(error?.message||"Periksa koneksi."));showAuth("login")}
 }
 let contactSearchTimer=null,contactSearchVersion=0;
 async function searchContacts(query){
