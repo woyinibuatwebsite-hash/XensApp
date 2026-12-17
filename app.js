@@ -71,10 +71,30 @@ async function loadChats(){
 }
 function renderChats(){const q=$("#search").value.toLowerCase();$("#chatList").innerHTML=chats.filter(c=>(filter==="all"||(filter==="groups"&&c.kind==="group")||(filter==="unread"&&c.unread))&&c.name.toLowerCase().includes(q)).map(c=>'<button class="chat" data-id="'+c.id+'"><i>'+esc(c.name[0]||"X")+'</i><span><b>'+esc(c.name)+'</b><small>Percakapan XensApp</small></span><time>›</time></button>').join("")||'<div class="empty">Belum ada chat.<small>Tekan + untuk mulai percakapan.</small></div>';document.querySelectorAll(".chat").forEach(b=>b.onclick=()=>openChat(b.dataset.id))}
 async function subscribe(){
- if(!user||!supabase)return;const uid=user.id;if(channel&&channelUserId===uid)return;
- try{if(channel){const oldChannel=channel;channel=null;channelUserId=null;await supabase.removeChannel(oldChannel)}if(user?.id!==uid)return;channelUserId=uid;
-  channel=supabase.channel("xensapp-live-"+uid).on("postgres_changes",{event:"*",schema:"public",table:"messages"},async payload=>{if(user?.id!==uid)return;const conversationId=payload.new?.conversation_id||payload.old?.conversation_id;if(active===conversationId)await loadMessages();if(chats.some(item=>item.id===conversationId))await loadChats()}).on("postgres_changes",{event:"*",schema:"public",table:"statuses"},async()=>{if(user?.id===uid)await loadStatuses()}).subscribe(status=>{if(status==="CHANNEL_ERROR"||status==="TIMED_OUT")notice("Koneksi realtime terputus. Coba muat ulang.")});
- }catch(error){notice("Gagal menghubungkan realtime: "+(error?.message||"Periksa koneksi."))}
+ if(!user||!supabase)return;
+ const uid=user.id;
+ if(channel&&channelUserId===uid)return;
+ try{
+  if(channel){const oldChannel=channel;channel=null;channelUserId=null;await supabase.removeChannel(oldChannel)}
+  if(user?.id!==uid)return;
+  const nextChannel=supabase.channel("xensapp-live-"+uid);
+  channel=nextChannel;channelUserId=uid;
+  nextChannel
+   .on("postgres_changes",{event:"*",schema:"public",table:"messages"},async payload=>{
+    if(user?.id!==uid)return;
+    const conversationId=payload.new?.conversation_id||payload.old?.conversation_id;
+    if(active===conversationId)await loadMessages();
+    if(chats.some(item=>item.id===conversationId))await loadChats();
+   })
+   .on("postgres_changes",{event:"*",schema:"public",table:"statuses"},async()=>{if(user?.id===uid)await loadStatuses()})
+   .subscribe(status=>{
+    if(["CHANNEL_ERROR","TIMED_OUT","CLOSED"].includes(status)&&channel===nextChannel){
+     channel=null;channelUserId=null;
+     void supabase.removeChannel(nextChannel).catch(()=>{});
+     notice("Koneksi realtime terputus. Muat ulang daftar chat untuk menyambungkan lagi.");
+    }
+   });
+ }catch(error){channel=null;channelUserId=null;notice("Gagal menghubungkan realtime: "+(error?.message||"Periksa koneksi."))}
 }
 async function openChat(id){
  if(!user){showAuth("login");return}const uid=user.id,conversation=chats.find(item=>item.id===id);if(!conversation){notice("Percakapan tidak ditemukan. Muat ulang daftar chat.");return}
@@ -94,7 +114,7 @@ async function openNewChat(){
  if(!user){
   const {data,error}=await supabase.auth.getSession();
   if(error){notice("Gagal memeriksa sesi: "+error.message);showAuth("login");return}
-  if(data.session)await syncSession(data.session,true);
+  if(data.session)await syncSession();
  }
  if(!user){showAuth("login");return}
  $("#authModal").classList.add("hidden");
@@ -111,17 +131,18 @@ async function searchContacts(query){
 }
 async function startDirectChat(found){
  if(!found||!user||directChatBusy)return;
+ const uid=user.id;
  directChatBusy=true;
  $("#contactResults").innerHTML='<div class="contact-hint">Membuka percakapan...</div>';
  try{
   const {data:conversationId,error}=await supabase.rpc("get_or_create_direct_conversation",{other_user_id:found.id});
   if(error||!conversationId)throw error||new Error("ID percakapan tidak diterima.");
+  if(user?.id!==uid)return;
   closeNewChat();
   await loadChats();
-  if(user)await openChat(conversationId);
+  if(user?.id===uid)await openChat(conversationId);
  }catch(error){
-  notice("Gagal membuka chat: "+(error?.message||"Coba lagi."));
-  $("#contactResults").innerHTML='<div class="contact-hint">Gagal membuat percakapan. Coba lagi.</div>';
+  if(user?.id===uid){notice("Gagal membuka chat: "+(error?.message||"Coba lagi."));$("#contactResults").innerHTML='<div class="contact-hint">Gagal membuat percakapan. Coba lagi.</div>'}
  }finally{directChatBusy=false}
 }
 $("#newChatModal").addEventListener("click",e=>{if(e.target.id==="newChatModal")closeNewChat()});
