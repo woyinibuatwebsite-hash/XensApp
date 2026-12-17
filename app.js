@@ -177,13 +177,33 @@ async function startDirectChat(found){
 }
 $("#newChatModal").addEventListener("click",e=>{if(e.target.id==="newChatModal")closeNewChat()});
 $("#closeNewChat").addEventListener("click",closeNewChat);
-$("#contactSearch").addEventListener("input",e=>{clearTimeout(contactSearchTimer);const value=e.target.value.trim();contactSearchTimer=setTimeout(()=>searchContacts(value),300)});
+$("#contactSearch").addEventListener("input",e=>{contactSearchVersion++;clearTimeout(contactSearchTimer);const value=e.target.value.trim();contactSearchTimer=setTimeout(()=>searchContacts(value),300)});
 window.XensHeaderAction=async function(action){
- if(action==="profile"){if(!user){showAuth("login");return}await supabase.auth.signOut();await syncSession();notice("Kamu sudah keluar.");return}
+ if(action==="profile"){
+  if(!user){showAuth("login");return}
+  const {error}=await supabase.auth.signOut();
+  if(error){notice("Gagal keluar: "+error.message);return}
+  await syncSession(null,true);
+  notice("Kamu sudah keluar.");
+  return;
+ }
  if(action==="newChat"){await openNewChat();return}
  if(!user)showAuth("login");
 };
-$("#composer").onsubmit=async e=>{e.preventDefault();const body=$("#message").value.trim();if(!body||!user||!active)return;const {error}=await supabase.from("messages").insert({conversation_id:active,sender_id:user.id,body});if(error)notice(error.message);else{$("#message").value="";await loadMessages()}};
+$("#composer").onsubmit=async e=>{
+ e.preventDefault();
+ const body=$("#message").value.trim(),uid=user?.id,conversationId=active,sendButton=$("#composer button");
+ if(!body||!uid||!conversationId||messageSending)return;
+ messageSending=true;sendButton.disabled=true;
+ try{
+  const {error}=await supabase.from("messages").insert({conversation_id:conversationId,sender_id:uid,body});
+  if(error)throw error;
+  $("#message").value="";
+  await loadMessages();
+  await loadChats();
+ }catch(error){notice("Pesan gagal dikirim: "+(error?.message||"Coba lagi."))}
+ finally{messageSending=false;sendButton.disabled=false}
+};
 $("#back").onclick=()=>{$("#conversation").classList.add("hidden");$("#chats").classList.add("active");document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.page==="chats"));active=null};
 $("#search").oninput=renderChats;document.querySelectorAll(".filters button").forEach(b=>b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll(".filters button").forEach(x=>x.classList.toggle("active",x===b));renderChats()});
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{if(!$("#conversation").classList.contains("hidden"))$("#conversation").classList.add("hidden");active=null;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x===b));document.querySelectorAll(".page").forEach(x=>x.classList.toggle("active",x.id===b.dataset.page));if(b.dataset.page==="status"&&user)loadStatuses()});
