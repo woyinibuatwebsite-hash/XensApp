@@ -1,5 +1,5 @@
 const SUPABASE_URL="https://qaesksvhbqtaqqttwixl.supabase.co";
-const SUPABASE_KEY="sb_publishable_p6vqacd3GV4PO80VNd8pDg_ym7LNE_w";
+const SUPABASE_KEY="sb_publishable_p6vqacd3GV4PO80VNd8pDg_ym7L7NE_w";
 const supabase=window.supabase?.createClient ? window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY) : null;
 const $=s=>document.querySelector(s);
 let user=null,active=null,channel=null,filter="all",chats=[],authMode="login",authBusy=false,sessionVersion=0;
