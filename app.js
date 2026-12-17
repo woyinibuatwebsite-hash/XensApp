@@ -76,7 +76,17 @@ async function openChat(id){if(!user){showAuth();return}active=id;const c=chats.
 async function loadMessages(){if(!active)return;const {data,error}=await supabase.from("messages").select("id,body,sender_id,created_at,deleted_at").eq("conversation_id",active).order("created_at");if(error){notice("Gagal memuat pesan: "+error.message);return}$("#messages").innerHTML=(data||[]).map(m=>'<div class="bubble '+(m.sender_id===user.id?"mine":"")+'">'+esc(m.deleted_at?"Pesan dihapus":m.body)+'</div>').join("");$("#messages").scrollTop=$("#messages").scrollHeight}
 $("#authForm").addEventListener("submit",handleAuth);window.XensShowAuth=showAuth;window.XensCloseAuth=closeAuth;window.XensToggleAuth=()=>showAuth(authMode==="login"?"register":"login");$("#authModal").addEventListener("click",e=>{if(e.target.id==="authModal")closeAuth()});
 function closeNewChat(){$("#newChatModal").classList.add("hidden");$("#contactSearch").value="";$("#contactResults").innerHTML='<div class="contact-hint">Ketik minimal 2 karakter untuk mencari.</div>'}
-function openNewChat(){if(!user){showAuth("login");return}$("#newChatModal").classList.remove("hidden");$("#contactSearch").focus()}
+async function openNewChat(){
+ if(!user){
+  const {data,error}=await supabase.auth.getSession();
+  if(error){notice("Gagal memeriksa sesi: "+error.message);showAuth("login");return}
+  if(data.session)await syncSession(data.session,true);
+ }
+ if(!user){showAuth("login");return}
+ $("#authModal").classList.add("hidden");
+ $("#newChatModal").classList.remove("hidden");
+ $("#contactSearch").focus();
+}
 let contactSearchTimer=null,contactSearchVersion=0;
 async function searchContacts(query){
  const version=++contactSearchVersion,box=$("#contactResults");
@@ -107,7 +117,7 @@ $("#closeNewChat").addEventListener("click",closeNewChat);
 $("#contactSearch").addEventListener("input",e=>{clearTimeout(contactSearchTimer);const value=e.target.value.trim();contactSearchTimer=setTimeout(()=>searchContacts(value),300)});
 window.XensHeaderAction=async function(action){
  if(action==="profile"){if(!user){showAuth("login");return}await supabase.auth.signOut();await syncSession();notice("Kamu sudah keluar.");return}
- if(action==="newChat"){openNewChat();return}
+ if(action==="newChat"){await openNewChat();return}
  if(!user)showAuth("login");
 };
 $("#composer").onsubmit=async e=>{e.preventDefault();const body=$("#message").value.trim();if(!body||!user||!active)return;const {error}=await supabase.from("messages").insert({conversation_id:active,sender_id:user.id,body});if(error)notice(error.message);else{$("#message").value="";await loadMessages()}};
